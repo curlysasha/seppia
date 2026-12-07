@@ -33,6 +33,7 @@
 #include <iostream>
 #include <memory>
 #include <string>
+#include <algorithm>
 #include <string_view>
 #include <thread>
 #include <utility>
@@ -87,13 +88,13 @@ Sampling generation_defaults(const std::filesystem::path& model_path) {
     return s;
 }
 
-// A bare address test, not a resolver: it only has to recognise the defaults a
-// user can reach without leaving the machine, so that the warning below fires
-// for every address that exposes the port to others.
 bool is_loopback_host(std::string_view host) {
     const std::string lower = parse::ascii_lower(parse::trim_ascii(host));
-    return lower == "127.0.0.1" || lower == "::1" || lower == "localhost" ||
-           lower.rfind("127.", 0) == 0;
+    if (lower == "localhost" || lower == "::1" || lower == "[::1]") return true;
+    if (!lower.starts_with("127.")) return false;
+    return std::all_of(lower.begin(), lower.end(), [](unsigned char c) {
+        return (c >= '0' && c <= '9') || c == '.';
+    });
 }
 
 }  // namespace
@@ -182,23 +183,30 @@ int serve(int argc, char** argv) {
     std::signal(SIGPIPE, SIG_IGN);
 #endif
 
-    if (!api_key.empty() && !api_key_file.empty()) {
+    const bool key_inline = ap.given("--api-key");
+    const bool key_from_file = ap.given("--api-key-file");
+    if (key_inline && key_from_file) {
         std::cerr << "seppia serve: error: pass --api-key or --api-key-file, not both\n";
         return 2;
     }
-    if (!api_key_file.empty()) {
+    if (key_from_file) {
         try {
             api_key = os::read_text(api_key_file);
         } catch (const std::exception& e) {
             std::cerr << "seppia serve: error: cannot read --api-key-file: " << e.what() << "\n";
             return 2;
         }
-        if (parse::trim_ascii(api_key).empty()) {
-            std::cerr << "seppia serve: error: --api-key-file is empty\n";
-            return 2;
-        }
     }
+    if (!key_inline && !key_from_file) api_key = env::str("SEPPIA_API_KEY");
     api_key = std::string{parse::trim_ascii(api_key)};
+    if ((key_inline || key_from_file) && api_key.empty()) {
+        std::cerr << "seppia serve: error: the API key is empty\n";
+        return 2;
+    }
+    if (api_key.find_first_of("\r\n") != std::string::npos) {
+        std::cerr << "seppia serve: error: the API key must not contain a newline\n";
+        return 2;
+    }
 
     try {
         const Options options = build_engine_options(ap, ef);

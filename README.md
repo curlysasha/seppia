@@ -308,6 +308,9 @@ seppia serve MODEL --host 0.0.0.0 --api-key "s3cret"
 
 # or from a file, so it stays out of the process list and shell history
 seppia serve MODEL --host 0.0.0.0 --api-key-file /etc/seppia/api.key
+
+# or from the environment, when neither flag is passed
+SEPPIA_API_KEY=s3cret seppia serve MODEL --host 0.0.0.0
 ```
 
 Both header forms are accepted, so OpenAI- and Anthropic-style clients work unchanged:
@@ -320,7 +323,8 @@ curl -s http://127.0.0.1:8003/v1/models -H "x-api-key: s3cret"
 - A missing or wrong key returns HTTP `401` with a JSON error body and a `WWW-Authenticate: Bearer` header, so clients report "unauthorized" rather than a transport failure.
 - The key is compared without an early exit on the first differing byte, and is never written to the log.
 - `/` (the chat UI) and `/health` stay reachable without a key: the former is static HTML that cannot send a header before it loads, the latter is what orchestrators poll and carries no model data. The bundled chat UI keeps the key in `localStorage`; when the server refuses a turn, the error under it links to the field.
-- Passing no key keeps the previous behaviour exactly, so existing localhost setups are unaffected.
+- `--api-key` and `--api-key-file` are mutually exclusive, and an empty or whitespace-only key is rejected rather than silently disabling authentication, so `--api-key "$UNSET_VAR"` fails closed instead of publishing an open server.
+- With neither flag passed, `SEPPIA_API_KEY` is used if set; with nothing set at all the previous behaviour is kept exactly, so existing localhost setups are unaffected.
 - Binding a non-loopback address without a key logs a warning at startup.
 
 #### Agent CLI: `warmup`, `suffix-build`, and `doctor`

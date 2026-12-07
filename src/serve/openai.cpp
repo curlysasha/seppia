@@ -435,7 +435,8 @@ ChatRequest parse_request(const Json& body, const text::ChatFormat& fmt, int max
 }
 
 Json error_body(int status, std::string_view message, const std::optional<std::string>& param) {
-    const char* kind = status == 400 ? "invalid_request_error"
+    const char* kind = status == 400   ? "invalid_request_error"
+                       : status == 401 ? "authentication_error"
                        : status == 404 ? "not_found_error"
                        : status == 503 ? "server_busy"
                                        : "server_error";
