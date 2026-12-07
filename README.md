@@ -47,14 +47,33 @@ Native Linux and Windows builds target RTX 3090 `sm_86`, RTX 4090 `sm_89`, and B
 
 ## Run 1M Context in 60 Seconds
 
-### 1. Build or grab a [Release binary](https://github.com/sfumato-ai/seppia/releases)
+### 1. Install or build `seppia`
 
-Requires CMake 3.28+, Ninja, a C++20 compiler, and CUDA Toolkit 12.4+. Blackwell `sm_120a` requires CUDA 12.8+.
+Prebuilt Linux and Windows releases ship as multi-arch fatbins for `sm_86`, `sm_89`, and `sm_120` in two CUDA builds: `cu134` (CUDA 13.0+ driver, L2 cache hints on) and `cu128` (CUDA 12.8+ driver fallback). The installers inspect `nvidia-smi` and pick the matching build automatically.
+
+```bash
+# Linux (x86_64)
+curl -fsSL https://raw.githubusercontent.com/sfumato-ai/seppia/main/install.sh | sh
+
+# Windows (x86_64, PowerShell)
+irm https://raw.githubusercontent.com/sfumato-ai/seppia/main/install.ps1 | iex
+```
+
+Optional environment variables: `SEPPIA_CUDA` (`cu134` or `cu128`, or pass `--cuda` / `-Cuda`), `SEPPIA_VERSION` (default `latest`), and `SEPPIA_INSTALL_DIR` (default `~/.local` on Linux, `%LOCALAPPDATA%\seppia` on Windows).
+
+<details>
+<summary><strong>Build from source or download manually</strong></summary>
+
+Download `seppia-linux-x86_64-cu134.tar.gz` or `seppia-windows-x86_64-cu134.zip` (CUDA 13.0+ driver), or the `-cu128` archives (CUDA 12.8+ driver), from [GitHub Releases](https://github.com/sfumato-ai/seppia/releases/latest).
+
+Building from source requires CMake 3.28+, Ninja, a C++20 compiler, and CUDA Toolkit 12.4+ (`sm_120a` requires CUDA 12.8+, L2 cache hints require CUDA 13.4+):
 
 ```bash
 git clone https://github.com/sfumato-ai/seppia.git && cd seppia
 cmake --preset sm89 && cmake --build --preset sm89 -j   # presets: sm86 (3090), sm89 (4090), sm120 (5090/PRO 6000)
 ```
+
+</details>
 
 ### 2. Download Qwen4-35B-A3B and optional `DFlash2` drafter
 

@@ -1,6 +1,7 @@
 #include "seppia/gpu.h"
 
 #include "core/cuda/check.h"
+#include "kernels/common/l2.h"
 
 #include <cuda_runtime.h>
 
@@ -74,12 +75,10 @@ Facts read(int device_index) {
     f.has_fp8 = (cc >= 89);
     f.has_pdl = (cc >= 90);
 
-#if CUDART_VERSION >= 13040
-    f.has_l2_evict_first =
-        (cc >= 80 && f.cuda_runtime_version >= 13040 && f.cuda_driver_version >= 12040);
-#else
-    f.has_l2_evict_first = false;
-#endif
+    f.cuda_toolkit_version = kernels::l2::cuda_toolkit_version();
+    f.has_l2_hints_compiled = kernels::l2::hints_enabled();
+    f.has_l2_evict_first = (f.has_l2_hints_compiled && cc >= 80 &&
+                            f.cuda_runtime_version >= 13040 && f.cuda_driver_version >= 12040);
 
     int cluster_attr = 0;
 #if CUDART_VERSION >= 11080

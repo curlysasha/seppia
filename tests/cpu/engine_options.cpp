@@ -1,4 +1,5 @@
 #include "cli/args.h"
+#include "cli/doctor.h"
 #include "cli/opencode.h"
 #include "cli/warm.h"
 #include "core/host/math.h"
@@ -652,6 +653,33 @@ void test_vram_budget_and_moe_host() {
     }
 }
 
+void test_doctor_build_info() {
+    const cli::BuildInfo on = cli::BuildInfo::from(13040, true);
+    SEPPIA_TEST_CHECK(on.cuda_toolkit == "13.4");
+    SEPPIA_TEST_CHECK(on.l2_hints);
+    SEPPIA_TEST_CHECK(on.l2_hints_reason.empty());
+    SEPPIA_TEST_CHECK(on.l2_status() == "on");
+    const auto j_on = on.to_json();
+    SEPPIA_TEST_CHECK(j_on["cuda_toolkit"] == "13.4");
+    SEPPIA_TEST_CHECK(j_on["l2_hints"] == true);
+    SEPPIA_TEST_CHECK(!j_on.contains("l2_hints_reason"));
+
+    const cli::BuildInfo off = cli::BuildInfo::from(12080, false);
+    SEPPIA_TEST_CHECK(off.cuda_toolkit == "12.8");
+    SEPPIA_TEST_CHECK(!off.l2_hints);
+    SEPPIA_TEST_CHECK(off.l2_hints_reason == "built with CUDA 12.8, needs 13.4+");
+    SEPPIA_TEST_CHECK(off.l2_status() == "off (built with CUDA 12.8, needs 13.4+)");
+    const auto j_off = off.to_json();
+    SEPPIA_TEST_CHECK(j_off["cuda_toolkit"] == "12.8");
+    SEPPIA_TEST_CHECK(j_off["l2_hints"] == false);
+    SEPPIA_TEST_CHECK(j_off["l2_hints_reason"] == "built with CUDA 12.8, needs 13.4+");
+
+    const cli::BuildInfo disabled = cli::BuildInfo::from(13040, false);
+    SEPPIA_TEST_CHECK(disabled.l2_hints_reason == "disabled at build time (SEPPIA_L2_HINTS=0)");
+    SEPPIA_TEST_CHECK(disabled.to_json()["l2_hints_reason"] ==
+                      "disabled at build time (SEPPIA_L2_HINTS=0)");
+}
+
 int main() {
     return seppia::test::run("engine_options", [] {
         test_ctx_and_budget_parsers();
@@ -661,5 +689,6 @@ int main() {
         test_arg_parser();
         test_warm_prefix();
         test_vram_budget_and_moe_host();
+        test_doctor_build_info();
     });
 }

@@ -254,8 +254,10 @@ if(SEPPIA_ENABLE_CUDA)
     endif()
   endif()
 
-  seppia_library(seppia_kernels_common src/kernels/common)
-  seppia_link(seppia_kernels_common INTERFACE seppia_core_cuda)
+  seppia_static_library(seppia_kernels_common
+    src/kernels/common/l2.cu
+  )
+  target_link_libraries(seppia_kernels_common PUBLIC seppia_core_cuda)
 
   seppia_library(seppia_kernels_blas src/kernels/blas)
   seppia_link(seppia_kernels_blas PUBLIC seppia_core_cuda CUDA::cublasLt)
@@ -380,6 +382,7 @@ if(SEPPIA_ENABLE_CUDA)
 
   seppia_library(seppia_gpu_cuda src/gpu/cuda)
   seppia_link(seppia_gpu_cuda PUBLIC seppia_gpu_host seppia_core_cuda)
+  seppia_link(seppia_gpu_cuda PRIVATE seppia_kernels_common)
 
   seppia_library(seppia_tier_cuda src/tier/cuda)
   seppia_link(seppia_tier_cuda PUBLIC seppia_tier_host seppia_core_cuda)
