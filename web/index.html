@@ -488,38 +488,26 @@ input[type=range].sf-range::-moz-range-thumb{width:13px;height:13px;border-radiu
   const K_SESS = 'seppia.sessions.v1', K_CFG = 'seppia.settings.v1', K_THEME = 'seppia.theme';
   const K_KEY = 'seppia.apiKey';
 
-  // The server may require an API key (--api-key). It is asked for once, on the
-  // first 401, and kept in localStorage; a server without a key never triggers
-  // this path. Keep every /v1/* call going through apiFetch().
   const readKey = () => { try { return localStorage.getItem(K_KEY) || ''; } catch (_) { return ''; } };
-  const writeKey = (v) => { try { localStorage.setItem(K_KEY, v); } catch (_) {} };
+  const writeKey = (v) => {
+    try { v ? localStorage.setItem(K_KEY, v) : localStorage.removeItem(K_KEY); } catch (_) {}
+  };
   const withKey = (headers) => {
     const h = Object.assign({}, headers || {});
     const k = readKey();
     if (k) h['Authorization'] = 'Bearer ' + k;
     return h;
   };
-  // The row is revealed only when a key is already stored or the server has
-  // actually refused a request, so a server without --api-key looks exactly as
-  // it did before: no field, no prompt, no extra header on the wire.
   const showKeyRow = (hint) => {
     $('api-key-row').classList.remove('hidden');
     $('api-key-hint').classList.toggle('hidden', !hint);
   };
-  // Only reveals the field. The panel is opened by the link that the refused
-  // turn puts next to its error, so nothing jumps around on its own, and the
-  // composer keeps the focus it takes back anyway.
   const requireKey = () => showKeyRow(true);
 
-  // The link itself: sits under the 401 in the transcript and leads to the one
-  // field that fixes it.
   const keyLink = () => h('button', {
     type: 'button',
     cls: 'mono faint',
     style: 'font-size:10.5px;margin-top:6px;display:block;text-decoration:underline;cursor:pointer',
-    // stopPropagation for the same reason params-btn does it: the document
-    // click handler closes the panel on any click outside it, and would undo
-    // this one immediately.
     on: {
       click: (e) => {
         e.stopPropagation();
@@ -538,9 +526,6 @@ input[type=range].sf-range::-moz-range-thumb{width:13px;height:13px;border-radiu
       $('api-key-hint').classList.add('hidden');
     });
   };
-  // `interactive` marks calls the user just triggered. Background pollers must
-  // never pull the panel open: on a key-protected server they would do it on
-  // their own, repeatedly, while the user is reading something else.
   const apiFetch = async (url, init, interactive) => {
     const opts = init || {};
     const res = await fetch(url, Object.assign({}, opts, { headers: withKey(opts.headers) }));
@@ -1054,7 +1039,6 @@ input[type=range].sf-range::-moz-range-thumb{width:13px;height:13px;border-radiu
           catch (_) { if (raw.trim()) eMsg = 'HTTP ' + res.status + ': ' + raw.trim(); }
         } catch (_) {}
         const err = new Error(eMsg);
-        // Lets the handler below offer a way straight to the api key field.
         if (res.status === 401) err.needsKey = true;
         throw err;
       }
