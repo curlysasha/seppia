@@ -1,6 +1,7 @@
 #include "serve/http.h"
 
 #include "core/host/log.h"
+#include "serve/auth.h"
 #include "serve/web_ui.h"
 
 #include <httplib.h>
@@ -12,6 +13,7 @@
 
 #include <exception>
 #include <string>
+#include <string_view>
 #include <thread>
 #include <utility>
 
@@ -52,7 +54,7 @@ std::string route_path(const httplib::Request& req) {
 
 struct Server::Impl {
     Impl(Engine& engine, const text::ChatFormat& fmt, ServerOptions options)
-        : chat(engine, fmt, std::move(options)) {
+        : api_key(options.api_key), chat(engine, fmt, std::move(options)) {
         http.new_task_queue = [] { return new httplib::ThreadPool(8, 1024); };
         http.set_socket_options(configure_socket);
         http.set_exception_handler([](const httplib::Request&, httplib::Response& res,
@@ -77,8 +79,24 @@ struct Server::Impl {
         http.Post(R"(.*)", [this](const httplib::Request& req, httplib::Response& res) { handle_post(req, res); });
     }
 
+    // Returns true when the request may proceed. On refusal it has already filled
+    // `res` with a 401 and a JSON body, so callers just return.
+    bool authorize(const httplib::Request& req, httplib::Response& res,
+                   std::string_view path) const {
+        if (api_key.empty() || !route_needs_key(path)) return true;
+        const std::string presented =
+            presented_key(req.get_header_value("x-api-key"), req.get_header_value("Authorization"));
+        if (keys_match(presented, api_key)) return true;
+        res.set_header("WWW-Authenticate", "Bearer");
+        send_json(res, 401,
+                  error_body(401, "missing or invalid API key: pass it as "
+                                  "'Authorization: Bearer <key>' or 'x-api-key: <key>'"));
+        return false;
+    }
+
     void handle_get(const httplib::Request& req, httplib::Response& res) {
         const std::string path = route_path(req);
+        if (!authorize(req, res, path)) return;
         if (path == "/" || path == "/index.html") {
             res.status = 200;
             res.set_header("Cache-Control", "no-cache");
@@ -109,6 +127,7 @@ struct Server::Impl {
 
     void handle_post(const httplib::Request& req, httplib::Response& res) {
         const std::string path = route_path(req);
+        if (!authorize(req, res, path)) return;
         if (path == "/v1/chat/completions") {
             chat.handle_completions(req, res);
         } else if (path == "/v1/messages") {
@@ -128,6 +147,7 @@ struct Server::Impl {
         if (thread.joinable()) thread.join();
     }
 
+    const std::string api_key;  // empty: authentication disabled
     ChatService chat;
     httplib::Server http;
     int port = 0;

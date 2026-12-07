@@ -24,6 +24,10 @@ struct ServerOptions {
     Sampling sampling{};
     ImageOptions images{};
     bool structured_outputs = true;
+    // Empty disables authentication, which is the historical behaviour. When set,
+    // every /v1/* route requires the key in `Authorization: Bearer <key>` or
+    // `x-api-key: <key>`.
+    std::string api_key;
 };
 
 class ChatService {
