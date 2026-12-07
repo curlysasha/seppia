@@ -5,6 +5,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <optional>
+#include <string>
 
 namespace seppia::cuda {
 
@@ -52,11 +53,12 @@ class PinnedHost {
     static std::size_t total_pinned_bytes() noexcept;
 
     bool pin(std::size_t offset_bytes, std::size_t bytes, std::size_t headroom_bytes = 0,
-             const char* perf_key = "host_pin_pageable");
+             const char* perf_key = "host_pin_pageable", std::string* error_out = nullptr);
     void unpin() noexcept;
 
     std::byte* data() const noexcept { return data_; }
     void* device_ptr() const noexcept;
+    void* device_ptr(std::string* error_out) const;
     std::size_t bytes() const noexcept { return bytes_; }
     bool is_pinned() const noexcept { return is_pinned_; }
     explicit operator bool() const noexcept { return data_ != nullptr; }
@@ -99,7 +101,8 @@ class MappedHost {
 };
 
 std::optional<PinnedHost> try_pin(std::size_t bytes,
-                                  std::size_t headroom_bytes = k_default_pin_headroom_bytes);
+                                  std::size_t headroom_bytes = k_default_pin_headroom_bytes,
+                                  std::string* error_out = nullptr);
 std::optional<MappedHost> try_map(std::size_t bytes,
                                   std::size_t headroom_bytes = k_default_pin_headroom_bytes);
 

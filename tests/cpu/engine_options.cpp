@@ -650,6 +650,88 @@ void test_vram_budget_and_moe_host() {
             SEPPIA_TEST_CHECK(reserve + pools <= budget);
         }
     }
+    {
+        namespace mh = models::qwen4::moe_host;
+        constexpr std::size_t k_mib = std::size_t{1} << 20;
+        constexpr std::size_t k_gib = std::size_t{1} << 30;
+        const std::size_t layer_b = std::size_t{418} * k_mib;
+        const std::vector<std::size_t> layers(40, layer_b);
+        const std::size_t total_b = 40 * layer_b;
+        const std::size_t resident = std::size_t{5000} * k_mib;
+        const std::size_t budget_20g = resident + total_b - (std::size_t{3} * k_gib);
+        const std::size_t pin_32g_win = std::size_t{14} * k_gib;
+
+        const auto p_win32 = mh::plan(layers, 256, 64, resident, budget_20g, std::nullopt, pin_32g_win);
+        SEPPIA_TEST_CHECK(!p_win32.infeasible);
+        SEPPIA_TEST_CHECK(p_win32.backed_bytes <= pin_32g_win);
+        SEPPIA_TEST_CHECK(p_win32.host_bytes >= std::size_t{3} * k_gib);
+        SEPPIA_TEST_EQ(p_win32.host_layers, 0);
+        SEPPIA_TEST_CHECK(p_win32.cache_layers > 0 && p_win32.cache_layers < 40);
+        SEPPIA_TEST_EQ(p_win32.slots_of(0), 256);
+        SEPPIA_TEST_CHECK(!p_win32.is_cached(0) && !p_win32.is_host(0));
+        SEPPIA_TEST_CHECK(p_win32.is_cached(39));
+        SEPPIA_TEST_CHECK(p_win32.slots_of(39) >= 180 && p_win32.slots_of(39) < 256);
+        std::size_t vram_win32 = resident;
+        for (int s : p_win32.slots) {
+            vram_win32 += static_cast<std::size_t>(s) * math::ceil_div(layer_b, std::size_t{256});
+        }
+        SEPPIA_TEST_CHECK(vram_win32 <= budget_20g);
+
+        for (const std::size_t pin_cap : {std::size_t{48} * k_gib, pin_32g_win}) {
+            const auto p_256 = mh::plan(layers, 256, 64, resident, budget_20g,
+                                        std::size_t{256} * k_mib, pin_cap);
+            SEPPIA_TEST_CHECK(!p_256.infeasible);
+            SEPPIA_TEST_EQ(p_256.cache_layers, 1);
+            SEPPIA_TEST_EQ(p_256.host_layers, 0);
+            SEPPIA_TEST_EQ(p_256.backed_bytes, layer_b);
+            SEPPIA_TEST_EQ(p_256.slots_of(0), 256);
+            SEPPIA_TEST_CHECK(p_256.is_cached(39));
+            SEPPIA_TEST_CHECK(p_256.host_bytes >= std::size_t{256} * k_mib);
+        }
+
+        const auto p_4g = mh::plan(layers, 256, 64, resident, budget_20g,
+                                   std::size_t{4096} * k_mib, std::size_t{48} * k_gib);
+        SEPPIA_TEST_CHECK(!p_4g.infeasible);
+        SEPPIA_TEST_CHECK(p_4g.backed_bytes <= std::size_t{8192} * k_mib);
+        SEPPIA_TEST_CHECK(p_4g.cache_layers > 0 && p_4g.cache_layers < 40);
+        SEPPIA_TEST_EQ(p_4g.host_layers, 0);
+        SEPPIA_TEST_CHECK(p_4g.host_bytes >= std::size_t{4096} * k_mib);
+
+        const std::size_t pin_64g = std::size_t{48} * k_gib;
+        for (const std::size_t b : {std::size_t{11} * k_gib, std::size_t{15} * k_gib}) {
+            const auto p_unlim = mh::plan(layers, 256, 64, resident, b, std::nullopt);
+            const auto p_lim = mh::plan(layers, 256, 64, resident, b, std::nullopt, pin_64g);
+            SEPPIA_TEST_CHECK(!p_lim.infeasible);
+            SEPPIA_TEST_EQ(p_lim.cache_layers, 40);
+            SEPPIA_TEST_EQ(p_lim.host_layers, 0);
+            SEPPIA_TEST_EQ(p_lim.backed_bytes, total_b);
+            SEPPIA_TEST_CHECK(p_lim.slots == p_unlim.slots);
+            SEPPIA_TEST_EQ(p_lim.host_bytes, p_unlim.host_bytes);
+        }
+
+        const std::size_t budget_tight = resident + total_b - (std::size_t{10} * k_gib);
+        const auto p_imposs =
+            mh::plan(layers, 256, 64, resident, budget_tight, std::nullopt, std::size_t{8} * k_gib);
+        SEPPIA_TEST_CHECK(p_imposs.infeasible);
+        SEPPIA_TEST_EQ(p_imposs.backed_bytes, std::size_t{0});
+        SEPPIA_TEST_EQ(p_imposs.host_layers + p_imposs.cache_layers, 0);
+
+        const auto p_zero_pin =
+            mh::plan(layers, 256, 64, resident, budget_20g, std::nullopt, std::size_t{0});
+        SEPPIA_TEST_CHECK(p_zero_pin.infeasible);
+        SEPPIA_TEST_EQ(p_zero_pin.backed_bytes, std::size_t{0});
+
+        const auto p_sublayer_pin = mh::plan(layers, 256, 64, resident, budget_20g,
+                                             std::size_t{256} * k_mib, std::size_t{300} * k_mib);
+        SEPPIA_TEST_CHECK(p_sublayer_pin.infeasible);
+        SEPPIA_TEST_EQ(p_sublayer_pin.backed_bytes, std::size_t{0});
+
+        const auto p_no_offload = mh::plan(layers, 256, 64, resident, resident + total_b,
+                                           std::nullopt, std::size_t{0});
+        SEPPIA_TEST_CHECK(!p_no_offload.infeasible);
+        SEPPIA_TEST_EQ(p_no_offload.backed_bytes, std::size_t{0});
+        SEPPIA_TEST_EQ(p_no_offload.slots_of(0), 256);
+    }
 }
 
 int main() {
