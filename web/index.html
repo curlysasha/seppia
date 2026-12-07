@@ -408,6 +408,11 @@ input[type=range].sf-range::-moz-range-thumb{width:13px;height:13px;border-radiu
             <div><label for="param-top-p" class="mono muted" style="display:block;font-size:11.5px">top_p</label><input id="param-top-p" type="number" min="0.05" max="1" step="0.05" placeholder="default" class="mono-num field"></div>
           </div>
           <div><label for="param-system" class="mono muted" style="display:block;font-size:11.5px">system prompt</label><textarea id="param-system" rows="3" placeholder="Optional system instructions..." class="field"></textarea></div>
+          <div id="api-key-row" class="hidden">
+            <label for="param-api-key" class="mono muted" style="display:block;font-size:11.5px">api key</label>
+            <input id="param-api-key" type="password" autocomplete="off" spellcheck="false" placeholder="required by this server" class="field">
+            <div id="api-key-hint" class="mono faint hidden" style="font-size:10.5px;margin-top:5px">Server rejected that request. Enter the key, then send again.</div>
+          </div>
         </div>
       </div>
 
@@ -481,6 +486,67 @@ input[type=range].sf-range::-moz-range-thumb{width:13px;height:13px;border-radiu
 <script>
 (() => {
   const K_SESS = 'seppia.sessions.v1', K_CFG = 'seppia.settings.v1', K_THEME = 'seppia.theme';
+  const K_KEY = 'seppia.apiKey';
+
+  // The server may require an API key (--api-key). It is asked for once, on the
+  // first 401, and kept in localStorage; a server without a key never triggers
+  // this path. Keep every /v1/* call going through apiFetch().
+  const readKey = () => { try { return localStorage.getItem(K_KEY) || ''; } catch (_) { return ''; } };
+  const writeKey = (v) => { try { localStorage.setItem(K_KEY, v); } catch (_) {} };
+  const withKey = (headers) => {
+    const h = Object.assign({}, headers || {});
+    const k = readKey();
+    if (k) h['Authorization'] = 'Bearer ' + k;
+    return h;
+  };
+  // The row is revealed only when a key is already stored or the server has
+  // actually refused a request, so a server without --api-key looks exactly as
+  // it did before: no field, no prompt, no extra header on the wire.
+  const showKeyRow = (hint) => {
+    $('api-key-row').classList.remove('hidden');
+    $('api-key-hint').classList.toggle('hidden', !hint);
+  };
+  // Only reveals the field. The panel is opened by the link that the refused
+  // turn puts next to its error, so nothing jumps around on its own, and the
+  // composer keeps the focus it takes back anyway.
+  const requireKey = () => showKeyRow(true);
+
+  // The link itself: sits under the 401 in the transcript and leads to the one
+  // field that fixes it.
+  const keyLink = () => h('button', {
+    type: 'button',
+    cls: 'mono faint',
+    style: 'font-size:10.5px;margin-top:6px;display:block;text-decoration:underline;cursor:pointer',
+    // stopPropagation for the same reason params-btn does it: the document
+    // click handler closes the panel on any click outside it, and would undo
+    // this one immediately.
+    on: {
+      click: (e) => {
+        e.stopPropagation();
+        showKeyRow(true);
+        setParams(true);
+        $('param-api-key').focus();
+      },
+    },
+  }, 'Enter API key in settings');
+  const syncApiKey = () => {
+    const el = $('param-api-key');
+    el.value = readKey();
+    if (el.value) showKeyRow(false);
+    el.addEventListener('input', () => {
+      writeKey(el.value.trim());
+      $('api-key-hint').classList.add('hidden');
+    });
+  };
+  // `interactive` marks calls the user just triggered. Background pollers must
+  // never pull the panel open: on a key-protected server they would do it on
+  // their own, repeatedly, while the user is reading something else.
+  const apiFetch = async (url, init, interactive) => {
+    const opts = init || {};
+    const res = await fetch(url, Object.assign({}, opts, { headers: withKey(opts.headers) }));
+    if (res.status === 401 && interactive) requireKey();
+    return res;
+  };
   const RAMP = ['░', '▒', '▓', '█'];
   const KW = new Set('const let var function return if else for while do switch case break continue class struct enum namespace template typename using typedef auto static inline constexpr consteval noexcept override final virtual public private protected new delete try catch throw import export from default async await yield def lambda pass with as in not and or is True False None true false null nullptr undefined fn pub mut impl trait match loop mod crate ref move where type interface package go defer chan select range map func int float double void bool char size_t int32_t int64_t uint32_t uint64_t uint8_t float16 __global__ __device__ __shared__ __host__ cudaError_t cudaStream_t SELECT FROM WHERE JOIN ORDER GROUP BY LIMIT INSERT UPDATE'.split(' '));
   const ICONS = {
@@ -688,7 +754,7 @@ input[type=range].sf-range::-moz-range-thumb{width:13px;height:13px;border-radiu
   async function pollLogs() {
     if ($('logs-drawer').classList.contains('hidden')) return;
     try {
-      const r = await fetch('/v1/logs', { cache: 'no-store' });
+      const r = await apiFetch('/v1/logs', { cache: 'no-store' });
       if (!r.ok) { txt('logs-meta', 'HTTP ' + r.status); return; }
       const data = await r.json();
       const rows = Array.isArray(data?.logs) ? data.logs : [];
@@ -979,7 +1045,7 @@ input[type=range].sf-range::-moz-range-thumb{width:13px;height:13px;border-radiu
     };
 
     try {
-      const res = await fetch('/v1/chat/completions', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload), signal: controller.signal });
+      const res = await apiFetch('/v1/chat/completions', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload), signal: controller.signal }, true);
       if (!res.ok) {
         let eMsg = 'HTTP ' + res.status;
         try {
@@ -987,7 +1053,10 @@ input[type=range].sf-range::-moz-range-thumb{width:13px;height:13px;border-radiu
           try { eMsg = JSON.parse(raw)?.error?.message || raw.trim() || eMsg; }
           catch (_) { if (raw.trim()) eMsg = 'HTTP ' + res.status + ': ' + raw.trim(); }
         } catch (_) {}
-        throw new Error(eMsg);
+        const err = new Error(eMsg);
+        // Lets the handler below offer a way straight to the api key field.
+        if (res.status === 401) err.needsKey = true;
+        throw err;
       }
 
       const reader = res.body.getReader(), dec = new TextDecoder();
@@ -1062,7 +1131,12 @@ input[type=range].sf-range::-moz-range-thumb{width:13px;height:13px;border-radiu
       commitReply(false);
     } catch (e) {
       if (e?.name === 'AbortError') (msg.content || msg.reasoning || msg.tool_calls?.length) ? commitReply(true) : ui.wrap.remove();
-      else { msg.error = formatError(e); ui.err.textContent = msg.error; ui.err.classList.remove('hidden'); ui.foot.classList.remove('hidden'); }
+      else {
+        msg.error = formatError(e);
+        ui.err.textContent = msg.error;
+        if (e?.needsKey) ui.err.append(keyLink());
+        ui.err.classList.remove('hidden'); ui.foot.classList.remove('hidden');
+      }
     } finally {
       clearInterval(spinTimer);
       clearInterval(liveTimer); hudLive = false;
@@ -1147,7 +1221,7 @@ input[type=range].sf-range::-moz-range-thumb{width:13px;height:13px;border-radiu
 
   async function pollStats() {
     try {
-      const r = await fetch('/v1/stats', { cache: 'no-store' });
+      const r = await apiFetch('/v1/stats', { cache: 'no-store' });
       if (r.ok) return applyStats(await r.json());
       const hr = await fetch('/health', { cache: 'no-store' });
       if (hr.ok) { const j = await hr.json(); return applyStats({ model: j.model, queue: { running: j.running || 0, waiting: j.waiting || 0 } }); }
@@ -1236,7 +1310,7 @@ input[type=range].sf-range::-moz-range-thumb{width:13px;height:13px;border-radiu
     }
   });
 
-  load(); syncTheme(); syncSettings(); renderSessions(); renderChat(); pollStats();
+  load(); syncTheme(); syncSettings(); syncApiKey(); renderSessions(); renderChat(); pollStats();
   setInterval(() => { if (!document.hidden) pollStats(); }, 1000);
   document.addEventListener('visibilitychange', () => { if (!document.hidden) pollStats(); });
 })();
