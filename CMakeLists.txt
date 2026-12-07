@@ -170,6 +170,28 @@ seppia_link(seppia_gpu_host PUBLIC seppia_core_host)
 seppia_library(seppia_tier_host src/tier/host)
 seppia_link(seppia_tier_host PUBLIC seppia_core_host)
 
+seppia_library(seppia_text src/text)
+seppia_link(seppia_text PUBLIC seppia_core_host nlohmann_json::nlohmann_json)
+seppia_link(seppia_text PRIVATE seppia_utf8proc seppia_jinja seppia_xgrammar)
+
+seppia_static_library(seppia_model_inkling2_host
+  src/models/inkling2/edit.cpp
+  src/models/inkling2/name_map.cpp
+  src/models/inkling2/probe.cpp
+  src/models/inkling2/prompt_format.cpp
+)
+target_link_libraries(seppia_model_inkling2_host PUBLIC seppia_core_host seppia_text)
+target_link_libraries(seppia_model_inkling2_host PRIVATE nlohmann_json::nlohmann_json)
+
+seppia_static_library(seppia_model_qwen4_host
+  src/models/qwen4/moe_host.cpp
+  src/models/qwen4/ple.cpp
+  src/models/qwen4/probe.cpp
+  src/models/qwen4/prompt_format.cpp
+)
+target_link_libraries(seppia_model_qwen4_host PUBLIC seppia_core_host seppia_text)
+target_link_libraries(seppia_model_qwen4_host PRIVATE nlohmann_json::nlohmann_json)
+
 seppia_static_library(seppia_models_common_host
   src/models/common/dflash2_host.cpp
   src/models/common/nvfp4_reorder.cpp
@@ -177,24 +199,8 @@ seppia_static_library(seppia_models_common_host
   src/models/common/registry.cpp
   src/models/common/suffix.cpp
 )
-target_link_libraries(seppia_models_common_host PUBLIC seppia_core_host seppia_weights)
-target_link_libraries(seppia_models_common_host PRIVATE nlohmann_json::nlohmann_json)
-
-seppia_static_library(seppia_model_inkling2_host
-  src/models/inkling2/edit.cpp
-  src/models/inkling2/name_map.cpp
-)
-target_link_libraries(seppia_model_inkling2_host PUBLIC seppia_models_common_host seppia_core_host)
-
-seppia_static_library(seppia_model_qwen4_host
-  src/models/qwen4/moe_host.cpp
-  src/models/qwen4/ple.cpp
-)
-target_link_libraries(seppia_model_qwen4_host PUBLIC seppia_models_common_host seppia_core_host)
-
-seppia_library(seppia_text src/text)
-seppia_link(seppia_text PUBLIC seppia_core_host nlohmann_json::nlohmann_json)
-seppia_link(seppia_text PRIVATE seppia_utf8proc seppia_jinja seppia_xgrammar)
+target_link_libraries(seppia_models_common_host PUBLIC seppia_core_host seppia_weights seppia_text)
+target_link_libraries(seppia_models_common_host PRIVATE seppia_model_inkling2_host seppia_model_qwen4_host nlohmann_json::nlohmann_json)
 
 seppia_library(seppia_image src/image)
 seppia_link(seppia_image PUBLIC seppia_core_host)
@@ -497,9 +503,9 @@ if(SEPPIA_BUILD_TESTS)
     seppia_add_test(cpu models_dflash2 tests/cpu/models_dflash2.cpp seppia_models_common_host)
   endif()
   seppia_add_test(cpu text_pyjson tests/cpu/text_pyjson.cpp seppia_text)
-  seppia_add_test(cpu text_tokenizer tests/cpu/text_tokenizer.cpp seppia_text)
-  seppia_add_test(cpu text_stream tests/cpu/text_stream.cpp seppia_text)
-  seppia_add_test(cpu text_grammar tests/cpu/text_grammar.cpp seppia_text)
+  seppia_add_test(cpu text_tokenizer tests/cpu/text_tokenizer.cpp seppia_text seppia_model_inkling2_host)
+  seppia_add_test(cpu text_stream tests/cpu/text_stream.cpp seppia_text seppia_model_inkling2_host seppia_model_qwen4_host)
+  seppia_add_test(cpu text_grammar tests/cpu/text_grammar.cpp seppia_text seppia_model_inkling2_host seppia_model_qwen4_host)
   seppia_add_test(cpu image_decode tests/cpu/image_decode.cpp seppia_image)
   seppia_add_test(cpu engine_options tests/cpu/engine_options.cpp seppia_engine_host seppia_model_qwen4_host seppia_models_common_host seppia_text nlohmann_json::nlohmann_json)
   target_sources(test_engine_options PRIVATE "${PROJECT_SOURCE_DIR}/src/cli/args.cpp"

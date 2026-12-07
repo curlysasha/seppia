@@ -7,6 +7,7 @@
 #include "image/image.h"
 #include "seppia/engine.h"
 #include "serve/http.h"
+#include "models/common/registry.h"
 #include "text/chat.h"
 
 #include <nlohmann/json.hpp>
@@ -176,7 +177,7 @@ int serve(int argc, char** argv) {
         }
 
         const auto t_start = std::chrono::steady_clock::now();
-        const text::ChatFormat fmt = text::ChatFormat::load(options.model_path);
+        const text::ChatFormat fmt = models::load_chat_format(options.model_path);
         std::unique_ptr<Engine> engine = open_engine(options);
 
         serve::ServerOptions srv_opts;

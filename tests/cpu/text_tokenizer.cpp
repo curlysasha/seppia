@@ -1,4 +1,5 @@
 #include "core/host/gguf.h"
+#include "models/inkling2/prompt_format.h"
 #include "text/chat.h"
 #include "text/tokenizer.h"
 #include "text/unicode.h"
@@ -17,6 +18,7 @@
 namespace {
 
 using namespace seppia::text;
+using namespace seppia::models::inkling2;
 using Json = nlohmann::json;
 
 constexpr std::string_view k_split_pattern =
@@ -324,8 +326,8 @@ int main() {
         SEPPIA_TEST_CHECK(gguf_tok.token_bytes_view(-1).empty());
         SEPPIA_TEST_CHECK(!gguf_tok.token_id("<|missing|>").has_value());
 
-        const ChatFormat gguf_fmt = ChatFormat::from_gguf(gfile);
-        const ChatFormat load_fmt = ChatFormat::load(gguf_path);
+        const ChatFormat gguf_fmt = ChatFormat::from_gguf(gfile, chat_dialect());
+        const ChatFormat load_fmt = ChatFormat::load(gguf_path, chat_dialect());
         const nlohmann::ordered_json msgs = {
               {{"role", "developer"}, {"content", "Be concise."}},
               {{"role", "user"}, {"content", "Hello world"}},
@@ -355,7 +357,7 @@ int main() {
         }
         const seppia::gguf::File bad_file(bad_gguf);
         SEPPIA_TEST_THROWS(Tokenizer::from_gguf(bad_file), std::invalid_argument);
-        SEPPIA_TEST_THROWS(ChatFormat::from_gguf(bad_file), std::invalid_argument);
+        SEPPIA_TEST_THROWS(ChatFormat::from_gguf(bad_file, chat_dialect()), std::invalid_argument);
 
         const SyntheticVocab q4_sv = build_synthetic_vocab(k_qwen4_split_pattern);
         const Tokenizer q4_json_tok = Tokenizer::from_json(q4_sv.hf_json);
@@ -372,6 +374,10 @@ int main() {
         const seppia::gguf::File q4_gfile(q4_gguf_path);
         const Tokenizer q4_gguf_tok = Tokenizer::from_gguf(q4_gfile);
         SEPPIA_TEST_EQ(q4_gguf_tok.pre_tokenizer(), std::string_view("qwen35"));
+        SEPPIA_TEST_CHECK(hf_tok.split_rule() == Tokenizer::SplitRule::gpt4_o200k);
+        SEPPIA_TEST_CHECK(gguf_tok.split_rule() == Tokenizer::SplitRule::gpt4_o200k);
+        SEPPIA_TEST_CHECK(q4_json_tok.split_rule() == Tokenizer::SplitRule::qwen2);
+        SEPPIA_TEST_CHECK(q4_gguf_tok.split_rule() == Tokenizer::SplitRule::qwen2);
 
         SEPPIA_TEST_EQ(hf_tok.encode("123", false).size(), std::size_t{2});
         SEPPIA_TEST_EQ(q4_json_tok.encode("123", false).size(), std::size_t{3});

@@ -4,6 +4,7 @@
 
 #include <nlohmann/json.hpp>
 
+#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <filesystem>
@@ -14,6 +15,7 @@
 #include <stdexcept>
 #include <string>
 #include <string_view>
+#include <type_traits>
 #include <vector>
 
 namespace seppia::gguf {
@@ -22,21 +24,55 @@ class File;
 
 namespace seppia::text {
 
-inline constexpr std::string_view k_message_model = "<|message_model|>";
-inline constexpr std::string_view k_message_user = "<|message_user|>";
-inline constexpr std::string_view k_message_system = "<|message_system|>";
-inline constexpr std::string_view k_message_tool = "<|message_tool|>";
-inline constexpr std::string_view k_content_text = "<|content_text|>";
-inline constexpr std::string_view k_content_thinking = "<|content_thinking|>";
-inline constexpr std::string_view k_content_image = "<|content_image|>";
-inline constexpr std::string_view k_image_placeholder = "<|unused_200054|>";
-inline constexpr std::string_view k_content_invoke_tool_json = "<|content_invoke_tool_json|>";
-inline constexpr std::string_view k_content_invoke_tool_text = "<|content_invoke_tool_text|>";
-inline constexpr std::string_view k_content_tool_error = "<|content_tool_error|>";
-inline constexpr std::string_view k_end_message = "<|end_message|>";
-inline constexpr std::string_view k_end_sampling = "<|content_model_end_sampling|>";
-inline constexpr std::string_view k_endoftext = "<|endoftext|>";
 inline constexpr std::string_view k_effort_levels[] = {"none", "minimal", "low", "medium", "high", "xhigh", "max"};
+
+enum class ChatFraming : uint8_t {
+    structured_header = 0,
+    inline_tags,
+};
+
+enum class EffortPolicy : uint8_t {
+    passthrough = 0,
+    quantized_four_tier,
+};
+
+struct ChatDialect {
+    std::string_view name;
+    ChatFraming framing = ChatFraming::structured_header;
+    EffortPolicy effort_policy = EffortPolicy::passthrough;
+
+    bool strip_generation_tags = false;
+    bool require_template = false;
+    bool add_generation_prompt = false;
+    bool normalize_content_parts = false;
+    bool trim_stream_text = false;
+
+    std::string_view probe_token;
+    std::string_view probe_token_alt;
+
+    std::string_view turn_open;
+    std::string_view turn_close;
+    std::string_view text_channel;
+    std::string_view thinking_channel;
+    std::string_view tool_json_channel;
+    std::string_view tool_text_channel;
+    std::string_view tool_error_channel;
+
+    std::string_view think_open;
+    std::string_view think_close;
+    std::string_view tool_open;
+    std::string_view tool_close;
+
+    std::array<std::string_view, 5> required_stops{};
+    std::array<std::string_view, 2> optional_stops{};
+    std::array<std::string_view, 2> grammar_hard_stops{};
+
+    std::string_view image_placeholder;
+    int32_t fallback_image_placeholder_id = -1;
+};
+
+static_assert(std::is_trivially_copyable_v<ChatDialect>);
+static_assert(!std::is_polymorphic_v<ChatDialect>);
 
 struct ChatError : std::runtime_error {
     std::string param;
@@ -163,7 +199,7 @@ class StreamParser {
     void push_text(std::string_view text, std::vector<Delta>& out);
     void push_think_tagged(std::string_view text, std::vector<Delta>& out);
     void flush_think_tag_buf(std::vector<Delta>& out);
-    void push_chatml_text(std::string_view text, std::vector<Delta>& out);
+    void push_inline_tool_text(std::string_view text, std::vector<Delta>& out);
     void announce_tool(ToolState& t, std::vector<Delta>& out);
     void emit_tool_args(const ToolState& t, std::string_view args, std::vector<Delta>& out);
     void flush_pending_args(ToolState& t, std::vector<Delta>& out);
@@ -211,9 +247,17 @@ class StreamParser {
 
 class ChatFormat {
   public:
-    static ChatFormat load(const std::filesystem::path& model_path);
-    static ChatFormat from_gguf(const gguf::File& file);
-    static ChatFormat from_parts(Tokenizer tokenizer, const std::string& chat_template);
+    static const ChatDialect* match_dialect(const Tokenizer& tokenizer,
+                                            std::span<const ChatDialect> dialects) noexcept;
+    static ChatFormat load(const std::filesystem::path& model_path, const ChatDialect& dialect);
+    static ChatFormat load(const std::filesystem::path& model_path,
+                           std::span<const ChatDialect> dialects);
+    static ChatFormat from_gguf(const gguf::File& file, const ChatDialect& dialect);
+    static ChatFormat from_gguf(const gguf::File& file, std::span<const ChatDialect> dialects);
+    static ChatFormat from_parts(Tokenizer tokenizer, const std::string& chat_template,
+                                 const ChatDialect& dialect);
+    static ChatFormat from_parts(Tokenizer tokenizer, const std::string& chat_template,
+                                 std::span<const ChatDialect> dialects);
 
     RenderedPrompt render(const nlohmann::ordered_json& messages, const nlohmann::ordered_json& tools,
                           const ChatOptions& options) const;
@@ -233,10 +277,12 @@ class ChatFormat {
     GrammarSpec grammar_spec() const;
     std::string decode(std::span<const int32_t> ids) const;
     const Tokenizer& tokenizer() const;
+    const ChatDialect& dialect() const noexcept;
+    int32_t image_placeholder_id() const noexcept;
 
   private:
     explicit ChatFormat(std::shared_ptr<const detail::FormatData> data) : data_(std::move(data)) {}
     std::shared_ptr<const detail::FormatData> data_;
 };
 
-}  // namespace seppia::text
+}

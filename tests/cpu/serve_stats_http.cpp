@@ -3,7 +3,8 @@
 #include "serve/protocol.h"
 #include "serve/http.h"
 #include "text/chat.h"
-#include "test_chat_format.h"
+#include "inkling2_chat_fixture.h"
+#include "qwen4_chat_fixture.h"
 #include "test_support.h"
 
 #include <httplib.h>
@@ -41,10 +42,10 @@ text::ChatFormat make_test_chat_format() {
         "{%- if add_generation_prompt -%}"
         "{%- if not enable_thinking -%}<|message_model|><|content_text|>{%- endif -%}"
         "{%- endif -%}";
-    return test::make_inkling_chat_format(k_tmpl);
+    return test::make_inkling2_chat_format(k_tmpl);
 }
 
-text::ChatFormat make_qwen_chat_format() { return test::make_qwen_chat_format(); }
+text::ChatFormat make_qwen_chat_format() { return test::make_qwen4_chat_format(); }
 
 struct SseResult {
     std::string reasoning;
@@ -112,10 +113,10 @@ void test_http_endpoints_and_completions() {
     cfg.initial_stats.drafter_min_confidence = 0.8f;
     cfg.responder = [&](const Prompt&) {
         std::string reply;
-        reply.append(text::k_message_model).append(text::k_content_thinking);
-        reply.append("step 1").append(text::k_end_message);
-        reply.append(text::k_message_model).append(text::k_content_text);
-        reply.append("Hello from seppia!").append(text::k_end_message).append(text::k_end_sampling);
+        reply.append(models::inkling2::k_message_model).append(models::inkling2::k_content_thinking);
+        reply.append("step 1").append(models::inkling2::k_end_message);
+        reply.append(models::inkling2::k_message_model).append(models::inkling2::k_content_text);
+        reply.append("Hello from seppia!").append(models::inkling2::k_end_message).append(models::inkling2::k_end_sampling);
         return fmt.tokenizer().encode(reply, true);
     };
 
@@ -312,8 +313,8 @@ void test_queue_full_503() {
             cv.wait(lk, [&] { return release; });
         }
         std::string reply;
-        reply.append(text::k_message_model).append(text::k_content_text);
-        reply.append("ok").append(text::k_end_message).append(text::k_end_sampling);
+        reply.append(models::inkling2::k_message_model).append(models::inkling2::k_content_text);
+        reply.append("ok").append(models::inkling2::k_end_message).append(models::inkling2::k_end_sampling);
         return fmt.tokenizer().encode(reply, true);
     };
 
@@ -383,7 +384,7 @@ void test_max_images_truncation() {
     SEPPIA_TEST_CHECK(decoded.find("[Note: the user attached 3 images, but only up to 2 are supported; "
                                    "the first 2 images were provided and 1 extra were omitted.]") !=
                       std::string::npos);
-    SEPPIA_TEST_CHECK(decoded.find(text::k_image_placeholder) == std::string::npos);
+    SEPPIA_TEST_CHECK(decoded.find(models::inkling2::k_image_placeholder) == std::string::npos);
 
     img_opts.max_images = 0;
     bool rejected_zero = false;
@@ -418,18 +419,18 @@ void test_adversarial_http_and_sse_boundaries() {
         std::string reply;
         if (emit_deep_tool) {
             const std::string deep = std::string(905, '[') + std::string(905, ']');
-            reply.append(text::k_message_model)
+            reply.append(models::inkling2::k_message_model)
                 .append("fn")
-                .append(text::k_content_invoke_tool_json)
+                .append(models::inkling2::k_content_invoke_tool_json)
                 .append(deep)
-                .append(text::k_end_message)
-                .append(text::k_end_sampling);
+                .append(models::inkling2::k_end_message)
+                .append(models::inkling2::k_end_sampling);
         } else {
-            reply.append(text::k_message_model)
-                .append(text::k_content_text)
+            reply.append(models::inkling2::k_message_model)
+                .append(models::inkling2::k_content_text)
                 .append("ok")
-                .append(text::k_end_message)
-                .append(text::k_end_sampling);
+                .append(models::inkling2::k_end_message)
+                .append(models::inkling2::k_end_sampling);
         }
         return fmt.tokenizer().encode(reply, true);
     };
@@ -660,11 +661,11 @@ void test_inkling_tool_calls_http() {
     cfg.model_id = "inkling-tools";
     cfg.responder = [&](const Prompt&) {
         std::string reply;
-        reply.append(text::k_message_model).append(text::k_content_text).append("Checking.").append(text::k_end_message);
-        reply.append(text::k_message_model).append("get_weather").append(text::k_content_invoke_tool_json);
-        reply.append(R"({"name":"get_weather","args":{"city":"Paris","days":3}})").append(text::k_end_message);
-        reply.append(text::k_message_model).append("get_time").append(text::k_content_invoke_tool_json);
-        reply.append(R"({"name":"get_time","args":{}})").append(text::k_end_message).append(text::k_end_sampling);
+        reply.append(models::inkling2::k_message_model).append(models::inkling2::k_content_text).append("Checking.").append(models::inkling2::k_end_message);
+        reply.append(models::inkling2::k_message_model).append("get_weather").append(models::inkling2::k_content_invoke_tool_json);
+        reply.append(R"({"name":"get_weather","args":{"city":"Paris","days":3}})").append(models::inkling2::k_end_message);
+        reply.append(models::inkling2::k_message_model).append("get_time").append(models::inkling2::k_content_invoke_tool_json);
+        reply.append(R"({"name":"get_time","args":{}})").append(models::inkling2::k_end_message).append(models::inkling2::k_end_sampling);
         return fmt.tokenizer().encode(reply, true);
     };
     FakeEngine engine(std::move(cfg));
@@ -684,7 +685,7 @@ void test_inkling_tool_calls_http() {
 }
 
 void test_response_format_parsing_and_toggle() {
-    const text::ChatFormat fmt = seppia::test::make_qwen_chat_format();
+    const text::ChatFormat fmt = seppia::test::make_qwen4_chat_format();
     const Json base = {
         {"model", "qwen4"},
         {"messages", Json::array({{{"role", "user"}, {"content", "hi"}}})},

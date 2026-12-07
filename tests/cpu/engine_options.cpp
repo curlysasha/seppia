@@ -7,7 +7,7 @@
 #include "models/qwen4/moe_host.h"
 #include "text/chat.h"
 #include "text/tokenizer.h"
-#include "test_chat_format.h"
+#include "inkling2_chat_fixture.h"
 #include "test_support.h"
 
 #include <nlohmann/json.hpp>
@@ -445,7 +445,7 @@ void test_arg_parser() {
 }
 
 text::ChatFormat make_byte_format() {
-    return test::make_inkling_chat_format(
+    return test::make_inkling2_chat_format(
         "{%- if tools -%}[tools]{{ tools | tojson }}[/tools]{%- endif -%}"
         "{%- for m in messages -%}[{{ m.role }}]{{ m.content }}[/]{%- endfor -%}");
 }

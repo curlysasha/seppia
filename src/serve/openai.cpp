@@ -19,8 +19,6 @@
 namespace seppia::serve {
 namespace {
 
-constexpr int32_t k_fallback_image_placeholder_id = 200054;
-
 struct Bound {
     double value;
     const char* text;
@@ -187,7 +185,7 @@ void expand_images(const std::vector<ImagePart>& parts, const ImageOptions& opti
     const auto placeholders = std::count(ids.begin(), ids.end(), placeholder_id);
     if (placeholders != static_cast<std::ptrdiff_t>(parts.size())) {
         throw BadRequest(
-            "message text must not contain the image placeholder token <|unused_200054|> in a request with images",
+            "message text must not contain the image placeholder token in a request with images",
             "messages");
     }
 
@@ -372,9 +370,7 @@ ChatRequest parse_request(const Json& body, const text::ChatFormat& fmt, int max
     text::RenderedPrompt rendered = fmt.render(*render_messages, tools_ref, chat_opts);
     ChatRequest req;
     if (!image_parts.empty()) {
-        std::optional<int32_t> ph = fmt.tokenizer().token_id(text::k_image_placeholder);
-        if (!ph) ph = fmt.tokenizer().token_id("<|image_pad|>");
-        const int32_t placeholder_id = ph.value_or(k_fallback_image_placeholder_id);
+        const int32_t placeholder_id = fmt.image_placeholder_id();
         expand_images(image_parts, image_options, placeholder_id, rendered.ids, req.images);
     }
 
