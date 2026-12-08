@@ -322,8 +322,18 @@ void test_load_progress_is_sink_only() {
     disabled.stop();
 }
 
+std::string line_with(std::string_view text, std::string_view needle) {
+    const std::size_t at = text.find(needle);
+    if (at == std::string_view::npos) return {};
+    const std::size_t prev = text.rfind('\n', at);
+    const std::size_t begin = prev == std::string_view::npos ? 0 : prev + 1;
+    std::size_t stop = text.find('\n', at);
+    if (stop == std::string_view::npos) stop = text.size();
+    return std::string(text.substr(begin, stop - begin));
+}
+
 void test_prefill_progress_is_exact() {
-    HudTracker t;
+    cli::HudTracker t;
     t.feed("start", "id=p1 prompt=100000");
     t.tick(0.5);
 
@@ -334,11 +344,12 @@ void test_prefill_progress_is_exact() {
     t.feed("prefill", "done=25000 total=100000");
     SEPPIA_TEST_EQ(t.state().in_flight.prefill_done, 25000);
 
-    HudState& st = t.state();
+    cli::HudState& st = t.state();
     st.url = "http://127.0.0.1:8080";
     const std::string quarter = cli::format_hud(st, false, 2);
     SEPPIA_TEST_CHECK(quarter.find("25%") != std::string::npos);
-    SEPPIA_TEST_CHECK(quarter.find("est") == std::string::npos);
+    SEPPIA_TEST_CHECK(quarter.find("% est") == std::string::npos);
+    SEPPIA_TEST_CHECK(quarter.find("~") == std::string::npos);
     SEPPIA_TEST_CHECK(quarter.find("25,000 / 100,000 tok") != std::string::npos);
 
     t.feed("prefill", "done=100000 total=100000");
@@ -355,21 +366,22 @@ void test_prefill_progress_is_exact() {
     t.feed("chat", "id=p1 reused=0 prefilled=100000 prefill_s=9.000");
     SEPPIA_TEST_EQ(t.state().in_flight.prefill_total, 0);
 
-    HudTracker idle;
+    cli::HudTracker idle;
     idle.feed("prefill", "done=5 total=10");
     SEPPIA_TEST_EQ(idle.state().in_flight.prefill_total, 0);
     SEPPIA_TEST_CHECK(!idle.state().in_flight.active);
 }
 
 void test_prefill_falls_back_without_progress() {
-    HudTracker t;
+    cli::HudTracker t;
     t.feed("start", "id=w1 prompt=50000");
     t.tick(1.0);
-    HudState& st = t.state();
+    cli::HudState& st = t.state();
     st.url = "http://127.0.0.1:8080";
-    const std::string wave = cli::format_hud(st, false, 2);
-    SEPPIA_TEST_CHECK(wave.find("prefill") != std::string::npos);
-    SEPPIA_TEST_CHECK(wave.find("%") == std::string::npos);
+    const std::string row = line_with(cli::format_hud(st, false, 2), "prefill");
+    SEPPIA_TEST_CHECK(!row.empty());
+    SEPPIA_TEST_CHECK(row.find('%') == std::string::npos);
+    SEPPIA_TEST_CHECK(row.find('~') == std::string::npos);
 }
 
 void test_events_arrive_out_of_order() {
