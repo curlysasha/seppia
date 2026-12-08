@@ -57,6 +57,13 @@ cli::HudState make_state() {
     return st;
 }
 
+bool is_pure_ascii(std::string_view text) {
+    for (const char c : text) {
+        if (static_cast<unsigned char>(c) >= 0x80) return false;
+    }
+    return true;
+}
+
 void test_sfumato_bar_and_wave() {
     const std::string empty_ascii = cli::sfumato_bar(0.0f, 16, false);
     SEPPIA_TEST_EQ(empty_ascii, std::string(16, '.'));
@@ -104,6 +111,26 @@ void test_bayer_and_clip_ansi() {
     const std::string unclipped = cli::clip_ansi(colored, 80);
     SEPPIA_TEST_EQ(visible_cols(unclipped), visible_cols(colored));
     SEPPIA_TEST_EQ(cli::clip_ansi(colored, 0), std::string{});
+}
+
+void test_plain_output_is_pure_ascii() {
+    SEPPIA_TEST_CHECK(is_pure_ascii(cli::sfumato_bar(0.5f, 24, false)));
+    SEPPIA_TEST_CHECK(is_pure_ascii(cli::sfumato_wave_bar(0.4, 24, false)));
+    for (int r = 0; r < cli::k_mark_rows; ++r) {
+        SEPPIA_TEST_CHECK(is_pure_ascii(cli::bayer_row(r, false)));
+    }
+    SEPPIA_TEST_CHECK(is_pure_ascii(cli::format_load_line(28, 40, 1.8, "qwen4-35b-a3b", false, 24)));
+
+    LiveStats stats{};
+    stats.model_id = "qwen4-35b-a3b";
+    stats.gpu_name = "NVIDIA GeForce RTX 4090";
+    stats.vram_total_bytes = std::size_t{24} << 30;
+    stats.max_ctx_tokens = 196608;
+    stats.kv_format = kv::Format::seal2;
+    stats.dense_summary = "int8 / iq4_xs";
+    stats.drafter = draft::Kind::dflash2;
+    SEPPIA_TEST_CHECK(is_pure_ascii(cli::format_banner(stats, "http://127.0.0.1:8080", false)));
+    SEPPIA_TEST_CHECK(is_pure_ascii(cli::format_hud(make_state(), false, 4)));
 }
 
 void test_format_load_line() {
@@ -361,6 +388,7 @@ int main() {
     return seppia::test::run("cli_hud", [] {
         test_sfumato_bar_and_wave();
         test_bayer_and_clip_ansi();
+        test_plain_output_is_pure_ascii();
         test_format_load_line();
         test_format_banner();
         test_layout_and_fields();
