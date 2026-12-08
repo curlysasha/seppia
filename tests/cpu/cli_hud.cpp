@@ -2,6 +2,7 @@
 #include "seppia/draft.h"
 #include "test_support.h"
 
+#include <cstddef>
 #include <string>
 
 namespace {

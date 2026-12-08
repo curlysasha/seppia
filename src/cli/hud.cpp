@@ -22,6 +22,9 @@
 #include <chrono>
 #include <cmath>
 #include <condition_variable>
+#include <cstddef>
+#include <memory>
+#include <vector>
 #include <cstdio>
 #include <mutex>
 #include <string>

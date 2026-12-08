@@ -1,5 +1,7 @@
 #include "core/host/perf.h"
 
+#include <atomic>
+#include <mutex>
 #include <cstdio>
 #include <string>
 
